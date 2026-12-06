@@ -504,7 +504,7 @@ class PacificaREPL:
                 "PACIFICA_PUBLIC": "PACIFICA_PUBLIC_KEY",
                 "PACIFICA_PRIVATE": "PACIFICA_PRIVATE_KEY",
                 "TELEGRAM": "TELEGRAM_BOT_TOKEN",
-                "ELFA": "ELFA_API_KEY",
+                "COINGECKO": "COINGECKO_API_KEY",
                 "SUPERMEMORY": "SUPERMEMORY_API_KEY",
             }
 

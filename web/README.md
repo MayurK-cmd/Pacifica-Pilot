@@ -45,16 +45,17 @@ macro overviews and summaries, with session continuity:
 - `web/server/intel-agent.js` — system-prompt rules (read-only, numbers only
   from tools, cite figures, structured answers, educational disclaimer) plus 4
   live-data tools: `get_market` (Pacifica + RSI/regime/score), `get_token_social`
-  (Elfa), `get_market_breadth` (CoinGecko + Pacifica movers), `get_narratives`.
+  (CoinGecko community sentiment + trending), `get_market_breadth` (CoinGecko +
+  Pacifica movers), `get_narratives` (CoinGecko trending categories).
 - Default model: `cohere/north-mini-code:free` (override with `INTEL_MODEL`;
   must support function calling). Model shown in the chat UI.
 - Needs `OPENROUTER_API_KEY` on the gateway; without it the page shows
-  "unavailable" but the digest still works. Elfa is only a *data* source here.
+  "unavailable" but the digest still works. CoinGecko is only a *data* source here.
 - Cannot trade; trading stays in terminal/Telegram.
 
 The **daily digest** button composes the last 24h without any LLM: market
 direction, cap change, BTC/ETH dominance, top gainers/losers (CoinGecko),
-biggest perp movers (Pacifica), trending searches (+ Elfa narratives when keyed).
+biggest perp movers (Pacifica), trending searches + trending categories (CoinGecko).
 
 ## Wallet connection (Portfolio route)
 
@@ -85,5 +86,5 @@ Real data only — no mocks; unavailable = 503 + message.
 
 - No mock data (`mock.ts`, fake PnL/prices) — ever. Unavailable = loading/empty/error + Retry.
 - No trading, no chat-with-trader, no start/stop, no API-key forms in browser.
-- Pacifica = account/PnL truth. Elfa = social/narratives. CoinGecko = market context.
+- Pacifica = account/PnL truth. CoinGecko = market context, sentiment, trending.
 - Pacifica Score is computed in `server/index.js` from live inputs, never fetched externally.

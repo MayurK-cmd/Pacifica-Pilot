@@ -237,7 +237,7 @@ def execute_tool(
             usdc_size = float(tool_input["usdc_size"])
 
             # Get current market price
-            market_data = get_market_snapshot_fn(symbol, config.get("use_binance_fallback", True))
+            market_data = get_market_snapshot_fn(symbol, config.get("use_coingecko_fallback", config.get("use_binance_fallback", True)))
             mark_price = market_data.get("mark_price", 0)
 
             if mark_price <= 0:
@@ -457,7 +457,7 @@ def execute_tool(
 
         elif tool_name == "get_market_price":
             symbol = tool_input["symbol"].upper()
-            market_data = get_market_snapshot_fn(symbol, config.get("use_binance_fallback", True))
+            market_data = get_market_snapshot_fn(symbol, config.get("use_coingecko_fallback", config.get("use_binance_fallback", True)))
 
             if not market_data or market_data.get("mark_price", 0) <= 0:
                 return {
@@ -565,7 +565,7 @@ def execute_tool(
 
         elif tool_name == "get_market_regime":
             symbol = tool_input["symbol"].upper()
-            market_data = get_market_snapshot_fn(symbol, config.get("use_binance_fallback", True))
+            market_data = get_market_snapshot_fn(symbol, config.get("use_coingecko_fallback", config.get("use_binance_fallback", True)))
             if not market_data:
                 return {"success": False, "error": f"Could not fetch data for {symbol}"}
             # Detect regime using the same logic as the Loop Agent's prompt builder

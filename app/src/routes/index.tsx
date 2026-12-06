@@ -340,7 +340,7 @@ const memoryContainers = [
   { tag: "patterns", body: "Funding rate spike on ETH: 0.003 at 14:30", w: "Loop Agent", r: "Both" },
   { tag: "preferences", body: "User never wants to trade BONK", w: "Chat Agent", r: "Chat Agent" },
   { tag: "performance", body: "Daily: 3 trades, +$12.50 USDC, 67% win rate", w: "Loop Agent", r: "Chat Agent" },
-  { tag: "errors", body: "Binance fallback activated for BTC at 14:30", w: "Both", r: "Both" },
+  { tag: "errors", body: "CoinGecko fallback activated for BTC at 14:30", w: "Both", r: "Both" },
 ];
 
 function MemorySection() {

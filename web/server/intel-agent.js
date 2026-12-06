@@ -39,7 +39,7 @@ export const INTEL_TOOL_SCHEMAS = [
     type: "function",
     function: {
       name: "get_token_social",
-      description: "Elfa social intelligence for a token: mention counts, trending flag, top X post links.",
+      description: "CoinGecko community sentiment for a token: bullish vote %, trending flag, ATH distance.",
       parameters: {
         type: "object",
         properties: { symbol: { type: "string", description: "Uppercase symbol, e.g. SOL" } },
@@ -59,7 +59,7 @@ export const INTEL_TOOL_SCHEMAS = [
     type: "function",
     function: {
       name: "get_narratives",
-      description: "Trending crypto narratives from Elfa social data (empty when the Elfa key is missing).",
+      description: "Trending crypto narratives from CoinGecko trending categories (may be empty on failure).",
       parameters: { type: "object", properties: {} },
     },
   },

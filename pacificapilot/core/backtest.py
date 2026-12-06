@@ -8,15 +8,6 @@ Uses the same trading core functions as live trading for consistency.
 import time
 from typing import List, Optional, Callable
 from datetime import datetime, timedelta
-import requests
-
-BINANCE_BASE = "https://api.binance.com/api/v3"
-
-_session = requests.Session()
-_session.headers.update({
-    "Accept": "application/json",
-    "User-Agent": "PacificaPilot/0.1.0"
-})
 
 
 class HistoricalData:
@@ -38,64 +29,104 @@ class HistoricalData:
         self.end_time = end_time
         self.candles = []
 
-    def load_from_binance(self) -> bool:
+    def load_from_coingecko(self) -> bool:
         """
-        Load historical klines from Binance.
+        Load historical candles from CoinGecko.
+
+        Uses /ohlc/range for true OHLC when the plan allows it (Analyst),
+        otherwise falls back to /market_chart/range (close/volume only —
+        open/high/low are then equal to close, which the backtest engine
+        handles since it is close-driven).
 
         Returns:
             True if successful, False otherwise
         """
-        binance_symbol = f"{self.symbol}USDT"
-        all_klines = []
+        from .coingecko import COIN_IDS, cg_ohlc_range, cg_market_chart_range
 
-        # Binance returns max 1000 candles per request
-        current_start = self.start_time * 1000  # Convert to milliseconds
-        end_ms = self.end_time * 1000
+        if self.symbol not in COIN_IDS:
+            print(f"[Backtest] No CoinGecko mapping for {self.symbol}")
+            return False
 
-        while current_start < end_ms:
-            try:
-                r = _session.get(
-                    f"{BINANCE_BASE}/klines",
-                    params={
-                        "symbol": binance_symbol,
-                        "interval": self.interval,
-                        "startTime": current_start,
-                        "endTime": end_ms,
-                        "limit": 1000,
-                    },
-                    timeout=15,
-                )
-                r.raise_for_status()
-                klines = r.json()
+        ohlc = None
+        try:
+            ohlc = cg_ohlc_range(self.symbol, self.start_time, self.end_time)
+        except Exception:
+            ohlc = None
 
-                if not klines:
-                    break
+        # Volume series — fetched alongside OHLC so merged candles carry volume
+        chart = None
+        try:
+            chart = cg_market_chart_range(self.symbol, self.start_time, self.end_time)
+        except Exception:
+            chart = None
 
-                all_klines.extend(klines)
+        if not ohlc and not chart:
+            print("[Backtest] CoinGecko returned no history for "
+                  f"{self.symbol} ({self.start_time}-{self.end_time})")
+            return False
 
-                # Move to next batch
-                current_start = klines[-1][0] + 1
+        volumes = {}
+        if chart:
+            for v in chart.get("volumes", []):
+                try:
+                    volumes[int(v[0]) // 1000] = float(v[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
 
-                # Rate limiting
-                time.sleep(0.1)
+        candles = []
+        if ohlc:
+            for row in ohlc:
+                try:
+                    ts = int(row[0]) // 1000
+                    if not (self.start_time <= ts <= self.end_time):
+                        continue
+                    candles.append({
+                        "timestamp": ts,
+                        "open": float(row[1]),
+                        "high": float(row[2]),
+                        "low": float(row[3]),
+                        "close": float(row[4]),
+                        "volume": _nearest_volume(volumes, ts),
+                    })
+                except (TypeError, ValueError, IndexError):
+                    continue
+        else:
+            # Close-only fallback: o=h=l=c
+            for row in chart.get("prices", []):
+                try:
+                    ts = int(row[0]) // 1000
+                    if not (self.start_time <= ts <= self.end_time):
+                        continue
+                    price = float(row[1])
+                    candles.append({
+                        "timestamp": ts,
+                        "open": price,
+                        "high": price,
+                        "low": price,
+                        "close": price,
+                        "volume": _nearest_volume(volumes, ts),
+                    })
+                except (TypeError, ValueError, IndexError):
+                    continue
 
-            except Exception as e:
-                print(f"[Backtest] Error loading data: {e}")
-                return False
-
-        # Convert to structured format
-        for k in all_klines:
-            self.candles.append({
-                "timestamp": k[0] // 1000,  # Convert to seconds
-                "open": float(k[1]),
-                "high": float(k[2]),
-                "low": float(k[3]),
-                "close": float(k[4]),
-                "volume": float(k[5]),
-            })
+        candles.sort(key=lambda c: c["timestamp"])
+        self.candles = candles
 
         print(f"[Backtest] Loaded {len(self.candles)} candles for {self.symbol} ({self.interval})")
         return len(self.candles) > 0
+
+    # Legacy name kept so old callers keep working
+    load_from_binance = load_from_coingecko
+
+
+def _nearest_volume(volumes: dict, ts: int) -> float:
+    """Nearest-volume lookup (1-hour tolerance) for merged OHLC rows."""
+    if not volumes:
+        return 0.0
+    if ts in volumes:
+        return volumes[ts]
+    best_ts = min(volumes, key=lambda k: abs(k - ts))
+    return volumes[best_ts] if abs(best_ts - ts) <= 3600 else 0.0
 
 
 class BacktestPosition:
@@ -403,7 +434,7 @@ def load_historical_data(
         end_time=end_time,
     )
 
-    if data.load_from_binance():
+    if data.load_from_coingecko():
         return data
 
     return None

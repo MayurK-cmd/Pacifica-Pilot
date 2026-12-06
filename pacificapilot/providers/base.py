@@ -37,7 +37,7 @@ class AIProvider(ABC):
         Args:
             symbol: Market symbol (e.g., "BTC", "ETH")
             market_data: Market snapshot from get_market_snapshot()
-            sentiment_data: Sentiment data from Elfa AI
+            sentiment_data: Sentiment data from CoinGecko
             account_context: Account balance and equity info (optional)
             max_position_usdc: Maximum position size for context
 
@@ -115,9 +115,35 @@ class AIProvider(ABC):
         if market_data.get('basis_pct') is not None:
             prompt += f"\n**Basis Spread:** {market_data['basis_pct']:+.2f}% ({market_data.get('basis_signal', 'normal')})\n"
 
-        prompt += f"\n## Social Sentiment (Elfa AI)\n"
+        # CoinGecko market context (7d/30d trend, rank, ATH, global regime, trending)
+        ctx = market_data.get('market_context')
+        if ctx:
+            prompt += f"\n## CoinGecko Market Context\n"
+            if ctx.get('change_7d_pct') is not None:
+                prompt += f"- Price Change: 7d {ctx['change_7d_pct']:+.1f}%"
+                if ctx.get('change_30d_pct') is not None:
+                    prompt += f" | 30d {ctx['change_30d_pct']:+.1f}%"
+                prompt += "\n"
+            if ctx.get('market_cap_rank'):
+                line = f"- Market Cap Rank: #{ctx['market_cap_rank']}"
+                if ctx.get('ath_distance_pct') is not None:
+                    line += f" | {ctx['ath_distance_pct']:+.1f}% from ATH"
+                prompt += line + "\n"
+            if ctx.get('volume_24h'):
+                prompt += f"- Spot 24h Volume: ${ctx['volume_24h']:,.0f}\n"
+            if ctx.get('trending'):
+                prompt += f"- ⚠ {symbol} is TRENDING on CoinGecko (top searched, 24h)\n"
+            if ctx.get('global_regime'):
+                line = f"- Global Regime: {ctx['global_regime']}"
+                if ctx.get('global_mcap_change_24h_pct') is not None:
+                    line += f" (total mcap 24h {ctx['global_mcap_change_24h_pct']:+.1f}%)"
+                if ctx.get('btc_dominance_pct') is not None:
+                    line += f" | BTC dominance {ctx['btc_dominance_pct']:.1f}%"
+                prompt += line + "\n"
+
+        prompt += f"\n## Community Sentiment (CoinGecko)\n"
         prompt += f"- Sentiment Score: {sentiment_data.get('sentiment_score', 0):.2f}\n"
-        prompt += f"- Mention Count: {sentiment_data.get('mention_count', 0)}\n"
+        prompt += f"- Community Votes: {sentiment_data.get('mention_count', 0)}\n"
         prompt += f"- Trending Score: {sentiment_data.get('trending_score', 0):.0f}\n"
 
         if sentiment_data.get('summary'):

@@ -349,7 +349,7 @@ def run_setup_wizard():
         "risk_profile": risk_profile,
         "mode": mode,
         "dry_run": dry_run,
-        "use_binance_fallback": True,
+        "use_coingecko_fallback": True,
         "remote_mode_enabled": enable_telegram,
         "telegram_chat_ids": [telegram_chat_id] if telegram_chat_id else [],
         "loop_agent_provider": provider_name,

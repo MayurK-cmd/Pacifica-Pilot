@@ -505,7 +505,7 @@ Take profit: {self.config['take_profit_pct']}%
 Risk profile: {self.config['risk_profile']}
 Mode: {self.config['mode']}
 Dry run: {self.config['dry_run']}
-Use Binance fallback: {self.config['use_binance_fallback']}
+Use CoinGecko fallback: {self.config.get('use_coingecko_fallback', self.config.get('use_binance_fallback'))}
 
 Loop Agent: {self.config['loop_agent_provider']} / {self.config['loop_agent_model']}
 Chat Agent: {self.config['chat_agent_provider']} / {self.config['chat_agent_model']}
@@ -536,7 +536,7 @@ Examples:
                 value = float(value)
             elif key == "symbols":
                 value = [s.strip() for s in value.split(",")]
-            elif key in ("dry_run", "use_binance_fallback", "remote_mode_enabled", "memo_enabled"):
+            elif key in ("dry_run", "use_coingecko_fallback", "use_binance_fallback", "remote_mode_enabled", "memo_enabled"):
                 value = value.lower() in ("true", "yes", "1", "on")
             elif key in ("loop_agent_model", "chat_agent_model", "loop_agent_provider", "chat_agent_provider", "risk_profile", "mode", "memo_cluster"):
                 # String values - keep as-is
@@ -578,7 +578,7 @@ Examples:
 To add/update a key:
   /apikey <provider> <key>
 
-Providers: anthropic, openai, google, openrouter, telegram, elfa, supermemory
+Providers: anthropic, openai, google, openrouter, telegram, coingecko, supermemory
 Supermemory syntax:
   /apikey supermemory <key>          (cloud mode, default)
   /apikey supermemory <key> local    (local mode - requires npx supermemory local)
@@ -600,7 +600,7 @@ Example: /apikey anthropic sk-ant-...
                 "google": "GOOGLE_API_KEY",
                 "openrouter": "OPENROUTER_API_KEY",
                 "telegram": "TELEGRAM_BOT_TOKEN",
-                "elfa": "ELFA_API_KEY",
+                "coingecko": "COINGECKO_API_KEY",
                 "supermemory": "SUPERMEMORY_API_KEY",
             }
 

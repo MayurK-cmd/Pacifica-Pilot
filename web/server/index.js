@@ -1,6 +1,6 @@
 // PacificaPilot web gateway — local only (localhost:8001).
 // Browser calls same-origin /api/* (vite proxy in dev); this server holds
-// ELFA_API_KEY / COINGECKO_API_KEY / account reads. Never ships keys.
+// COINGECKO_API_KEY / account reads. Never ships keys.
 // Docs: docs/WEB.md §8-9. Real data only — no mocks, 503 + message when down.
 import express from "express";
 import cors from "cors";
@@ -18,27 +18,25 @@ app.use(express.json({ limit: "256kb" }));
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 8001);
 const PACIFICA = (process.env.PACIFICA_BASE_URL ?? "https://test-api.pacifica.fi/api/v1").replace(/\/$/, "");
-const ELFA_KEY = process.env.ELFA_API_KEY ?? "";
-const ELFA_BASE = "https://api.elfa.ai/v2";
 const CG_KEY = process.env.COINGECKO_API_KEY ?? "";
 const CG_PRO = String(process.env.COINGECKO_PRO ?? "").toLowerCase() === "true";
 const CG_BASE = CG_PRO ? "https://pro-api.coingecko.com/api/v3" : "https://api.coingecko.com/api/v3";
 const UA = { "User-Agent": "PacificaPilot-web/0.1.0", Accept: "application/json" };
 
-// Pacifica symbol -> CoinGecko id -> Elfa ticker/coinIds
+// Pacifica symbol -> CoinGecko id
 const SYMBOLS = {
-  BTC: { cg: "bitcoin", elfa: "$BTC" },
-  ETH: { cg: "ethereum", elfa: "$ETH" },
-  SOL: { cg: "solana", elfa: "$SOL" },
-  HYPE: { cg: "hyperliquid", elfa: "$HYPE" },
-  WIF: { cg: "dogwifcoin", elfa: "$WIF" },
-  BONK: { cg: "bonk", elfa: "$BONK" },
-  JUP: { cg: "jupiter", elfa: "$JUP" },
-  ARB: { cg: "arbitrum", elfa: "$ARB" },
+  BTC: { cg: "bitcoin" },
+  ETH: { cg: "ethereum" },
+  SOL: { cg: "solana" },
+  HYPE: { cg: "hyperliquid" },
+  WIF: { cg: "dogwifcoin" },
+  BONK: { cg: "bonk" },
+  JUP: { cg: "jupiter" },
+  ARB: { cg: "arbitrum" },
 };
 const KNOWN = Object.keys(SYMBOLS);
 
-// ---- tiny TTL cache (reduces CoinGecko/Elfa calls) ----
+// ---- tiny TTL cache (reduces CoinGecko calls) ----
 const cache = new Map();
 function cached(key, ttlMs, fn) {
   const hit = cache.get(key);
@@ -194,25 +192,21 @@ async function cgCoin(id) {
   return fetchJson(url, { headers: cgHeaders() });
 }
 
-// ---- Elfa upstream (server-side only) ----
-function elfaHeaders() {
-  return { "x-elfa-api-key": ELFA_KEY };
+// ---- CoinGecko community/social (server-side only) ----
+async function cgTrending() {
+  const url = `${CG_BASE}/search/trending`;
+  return fetchJson(url, { headers: cgHeaders() });
 }
-async function elfaTopMentions(ticker, timeWindow = "24h", pageSize = 10) {
-  const url = `${ELFA_BASE}/data/top-mentions?ticker=${encodeURIComponent(ticker)}&timeWindow=${timeWindow}&pageSize=${pageSize}`;
-  return fetchJson(url, { headers: elfaHeaders() });
-}
-async function elfaTrending(timeWindow = "24h") {
-  const url = `${ELFA_BASE}/aggregations/trending-tokens?timeWindow=${timeWindow}&pageSize=20&minMentions=5`;
-  return fetchJson(url, { headers: elfaHeaders() });
-}
-async function elfaNarratives() {
-  const url = `${ELFA_BASE}/data/trending-narratives?timeFrame=day&maxNarratives=7&maxTweetsPerNarrative=3`;
-  return fetchJson(url, { headers: elfaHeaders() });
-}
-async function elfaTokenNews(coinId) {
-  const url = `${ELFA_BASE}/data/token-news?coinIds=${encodeURIComponent(coinId)}&timeWindow=7d&pageSize=10`;
-  return fetchJson(url, { headers: elfaHeaders() });
+
+// Maps a /search/trending payload to [{token, changePct}] (24h change when present)
+function trendingRows(trend, limit = 12) {
+  return (trend?.coins ?? []).slice(0, limit).map((c) => {
+    const chg = c?.item?.data?.price_change_percentage_24h;
+    return {
+      token: String(c?.item?.symbol ?? "").toUpperCase(),
+      changePct: typeof chg === "number" ? chg : num(chg?.hours),
+    };
+  }).filter((r) => r.token);
 }
 
 // ---- routes ----
@@ -232,8 +226,6 @@ app.get("/api/status", async (_req, res) => {
   await probe("CoinGecko API", () =>
     cached("probe:cg", 60_000, () => fetchJson(`${CG_BASE}/ping`, { headers: cgHeaders() })),
   );
-  if (ELFA_KEY) await probe("Elfa API", () => cached("probe:elfa", 60_000, () => elfaTrending("1h")));
-  else services.push({ name: "Elfa API", state: "degraded", detail: "ELFA_API_KEY not configured" });
   const cfg = readJsonFile("config.json");
   services.push({
     name: "Agent",
@@ -437,78 +429,65 @@ app.get("/api/pnl", async (req, res) => {
   }
 });
 
-// ---- Elfa-backed social ----
-app.get("/api/social/:symbol", async (req, res) => {
-  const symbol = String(req.params.symbol).toUpperCase();
-  const map = SYMBOLS[symbol];
-  if (!map) return errJson(res, 404, `No social mapping for ${symbol}.`);
-  if (!ELFA_KEY)
-    return res.json({
-      symbol, mentions: null, mentionsChangePct: null, mindsharePct: null,
-      sentiment: "unknown", trending: false, topLinks: [], unavailable: true,
-      message: "ELFA_API_KEY not configured on the gateway.",
-    });
-  try {
-    const [mentions, trend] = await Promise.all([
-      cached(`elfa:top:${symbol}`, 120_000, () => elfaTopMentions(map.elfa, "24h", 10)),
-      cached("elfa:trend:24h", 300_000, () => elfaTrending("24h")).catch(() => null),
-    ]);
-    const items = Array.isArray(mentions?.data) ? mentions.data : [];
-    const total = mentions?.metadata?.total ?? items.length;
-    const t = trend?.data?.data?.find?.((x) => String(x.token).toUpperCase() === symbol || String(x.token).toUpperCase() === `$${symbol}`);
-    const smart = items.reduce((a, m) => a + (m?.repostBreakdown?.smart ?? 0), 0);
-    res.json({
-      symbol,
-      mentions: total,
-      mentionsChangePct: t ? num(t.change_percent) : null,
-      mindsharePct: null,
-      sentiment: smart > 5 ? "bullish" : total > 50 ? "neutral" : "unknown",
-      trending: Boolean(t && (t.change_percent ?? 0) > 20),
-      topLinks: items.slice(0, 5).map((m, i) => ({
-        url: m.link,
-        label: `Top mention ${i + 1} — ${m.likeCount ?? 0} likes`,
-        likes: m.likeCount ?? 0,
-        reposts: m.repostCount ?? 0,
-      })),
-      unavailable: false,
-    });
-  } catch (e) {
-    errJson(res, e?.status === 429 ? 503 : 503, "Social intelligence unavailable.", { unavailable: true });
-  }
-});
-
+// ---- CoinGecko-backed community sentiment ----
+// NOTE: specific paths must be registered before /api/social/:symbol
 app.get("/api/social/trending", async (_req, res) => {
-  if (!ELFA_KEY) return res.json([]);
   try {
-    const trend = await cached("elfa:trend:24h", 300_000, () => elfaTrending("24h"));
-    const arr = trend?.data?.data ?? [];
-    res.json(
-      arr.slice(0, 12).map((x) => ({
-        token: String(x.token).replace(/^\$/, "").toUpperCase(),
-        currentCount: num(x.current_count) ?? 0,
-        previousCount: num(x.previous_count) ?? 0,
-        changePct: num(x.change_percent) ?? 0,
-      })),
-    );
+    const trend = await cached("cg:trending", 300_000, cgTrending);
+    res.json(trendingRows(trend, 12));
   } catch {
     errJson(res, 503, "Trending data unavailable.", { unavailable: true });
   }
 });
 
 app.get("/api/social/narratives", async (_req, res) => {
-  if (!ELFA_KEY) return res.json([]);
   try {
-    const n = await cached("elfa:narr", 600_000, elfaNarratives);
-    res.json((n?.data?.trending_narratives ?? []).map((x) => ({ narrative: x.narrative, sourceLinks: x.source_links ?? [] })));
+    // CoinGecko trending categories are the closest honest "narrative" signal
+    const trend = await cached("cg:trending", 300_000, cgTrending);
+    res.json(
+      (trend?.categories ?? []).slice(0, 7).map((c) => ({
+        narrative: c?.item?.name ?? c?.name ?? "",
+        sourceLinks: [],
+      })).filter((n) => n.narrative),
+    );
   } catch {
     errJson(res, 503, "Narratives unavailable.", { unavailable: true });
+  }
+});
+
+app.get("/api/social/:symbol", async (req, res) => {
+  const symbol = String(req.params.symbol).toUpperCase();
+  const map = SYMBOLS[symbol];
+  if (!map) return errJson(res, 404, `No social mapping for ${symbol}.`);
+  try {
+    const [coin, trend] = await Promise.all([
+      cached(`cg:coin:${map.cg}`, 300_000, () => cgCoin(map.cg)),
+      cached("cg:trending", 300_000, cgTrending).catch(() => null),
+    ]);
+    const up = num(coin?.sentiment_votes_up_percentage);
+    const down = num(coin?.sentiment_votes_down_percentage);
+    const votesTotal = up !== null && down !== null ? Math.round(up + down) : null;
+    const trending = (trend?.coins ?? []).some((c) => c?.item?.id === map.cg);
+    const athChangePct = num(coin?.market_data?.ath_change_percentage?.usd);
+    res.json({
+      symbol,
+      votesUpPct: up,
+      votesTotal,
+      sentiment: up === null ? "unknown" : up >= 60 ? "bullish" : up <= 40 ? "bearish" : "neutral",
+      trending,
+      athDistancePct: athChangePct,
+      coingeckoUrl: `https://www.coingecko.com/en/coins/${map.cg}`,
+      unavailable: false,
+    });
+  } catch (e) {
+    errJson(res, e?.status === 429 ? 429 : 503, "Community sentiment unavailable.", { unavailable: true });
   }
 });
 
 app.get("/api/intelligence-news", async (req, res) => {
   const symbol = String(req.query.symbol ?? "").toUpperCase();
   const out = [];
-  // CoinGecko news first (real snippets), then Elfa social links.
+  // CoinGecko /news (real snippets; plan-gated — empty when not entitled)
   try {
     const cgId = symbol && SYMBOLS[symbol] ? SYMBOLS[symbol].cg : undefined;
     const url = cgId
@@ -516,27 +495,13 @@ app.get("/api/intelligence-news", async (req, res) => {
       : `${CG_BASE}/news?per_page=8`;
     const cg = await cached(`cg:news:${cgId ?? "all"}`, 300_000, () => fetchJson(url, { headers: cgHeaders() })).catch(() => null);
     const items = Array.isArray(cg) ? cg : cg?.data ?? [];
-    for (const n of items.slice(0, 6)) {
+    for (const n of items.slice(0, 8)) {
       out.push({
         id: n.url, asset: symbol || (n.related_coin_ids?.[0] ?? "MARKET"), source: n.source_name ?? "CoinGecko",
         kind: "news", timestamp: n.posted_at ? Date.parse(n.posted_at) : null, title: n.title, url: n.url, sentiment: "unknown",
       });
     }
-  } catch { /* CoinGecko /news is plan-gated; fall through to Elfa */ }
-  if (ELFA_KEY && symbol && SYMBOLS[symbol]) {
-    try {
-      const tn = await cached(`elfa:news:${symbol}`, 300_000, () => elfaTokenNews(SYMBOLS[symbol].cg));
-      const items = Array.isArray(tn?.data) ? tn.data : [];
-      for (const m of items.slice(0, 5)) {
-        out.push({
-          id: m.tweetId, asset: symbol, source: "X (via Elfa)", kind: "social",
-          timestamp: m.mentionedAt ? Date.parse(m.mentionedAt) : null,
-          title: `Social mention — ${m.likeCount ?? 0} likes, ${m.repostCount ?? 0} reposts`,
-          url: m.link, sentiment: "unknown",
-        });
-      }
-    } catch { /* partial failure is fine */ }
-  }
+  } catch { /* /news is plan-gated; return whatever we have */ }
   res.json(out);
 });
 
@@ -619,15 +584,21 @@ function buildScore(symbol, { market, tech, social }) {
     detail: chg === null || chg === undefined ? "24h change unavailable" : `24h ${chg.toFixed(2)}%`,
     ...(chg === null || chg === undefined ? { unavailable: true } : {}),
   });
-  // Social
+  // Community sentiment: CoinGecko vote split + trending flag
   if (social && !social.unavailable) {
-    const pts = social.trending ? 12 : (social.mentions ?? 0) > 30 ? 6 : 0;
-    factors.push({ key: "social", label: "Social", points: pts, detail: `${social.mentions ?? 0} mentions/24h${social.trending ? ", trending" : ""}` });
+    const up = social.votesUpPct;
+    const pts = social.trending ? 12 : up !== null && up >= 60 ? 6 : 0;
+    factors.push({
+      key: "social",
+      label: "Community",
+      points: pts,
+      detail: `${up === null || up === undefined ? "no vote data" : `${up}% bullish`}${social.trending ? ", trending on CoinGecko" : ""}`,
+    });
   } else {
-    factors.push({ key: "social", label: "Social", points: 0, detail: "Elfa unavailable", unavailable: true });
+    factors.push({ key: "social", label: "Community", points: 0, detail: "CoinGecko sentiment unavailable", unavailable: true });
   }
-  // News: no standalone newswire score; folded into social to avoid double-count
-  factors.push({ key: "news", label: "News", points: 0, detail: "Covered by social/narratives; no separate newswire score" });
+  // News: no standalone newswire score; folded into community to avoid double-count
+  factors.push({ key: "news", label: "News", points: 0, detail: "Covered by community/trending; no separate newswire score" });
   // Funding: crowded longs penalized
   const f = market?.funding;
   factors.push({
@@ -643,7 +614,7 @@ function buildScore(symbol, { market, tech, social }) {
   return {
     symbol, score,
     factors,
-    explanation: `Pacifica Score blends live Pacifica market data (momentum, funding), computed technicals (RSI/regime) and Elfa social breadth for ${symbol}. Unavailable inputs contribute 0 and are labeled. Base 50, clamped 0–100.`,
+    explanation: `Pacifica Score blends live Pacifica market data (momentum, funding), computed technicals (RSI/regime) and CoinGecko community sentiment + trending for ${symbol}. Unavailable inputs contribute 0 and are labeled. Base 50, clamped 0–100.`,
     computedAt: Date.now(),
   };
 }
@@ -816,8 +787,8 @@ app.get("/api/funding", async (req, res) => {
 // ---- intelligence chat: OpenRouter agent + live-data tools ----
 // Read-only Q&A: trade-setup ideas, token explainers, market overviews.
 // This is NOT the trading agent and cannot place orders. The OpenRouter key
-// stays server-side; Elfa is used only as a data source (mentions/trends),
-// never as the chat brain.
+// stays server-side; CoinGecko is used only as a data source (community
+// sentiment, trending, narratives), never as the chat brain.
 let _intelAgent = null;
 async function intelAgent() {
   if (!_intelAgent) _intelAgent = await import("./intel-agent.js");
@@ -900,10 +871,11 @@ function buildIntelTools() {
       };
     },
     get_narratives: async () => {
-      if (!ELFA_KEY) return { unavailable: true, narratives: [] };
       try {
-        const n = await cached("elfa:narr", 600_000, elfaNarratives);
-        return { narratives: (n?.data?.trending_narratives ?? []).slice(0, 5).map((x) => x.narrative) };
+        const r = await fetch(`http://localhost:${PORT}/api/social/narratives`);
+        if (!r.ok) return { unavailable: true, narratives: [] };
+        const arr = await r.json();
+        return { narratives: Array.isArray(arr) ? arr.slice(0, 5).map((n) => n.narrative) : [] };
       } catch {
         return { unavailable: true, narratives: [] };
       }
@@ -963,7 +935,7 @@ app.post("/api/agents/chat", async (req, res) => {
   }
 });
 
-// ---- daily digest (composed from real data, no Elfa key required) ----
+// ---- daily digest (composed from real data) ----
 app.get("/api/digest", async (_req, res) => {
   try {
     const [global, cgMarkets, cgTrending, pacifica] = await Promise.all([
@@ -1000,20 +972,13 @@ app.get("/api/digest", async (_req, res) => {
       .map((m) => ({ symbol: m.symbol, change24hPct: m.change24hPct, funding: m.funding }));
 
     const g = global?.data ?? {};
-    const elfa = { trending: [], narratives: [] };
-    if (ELFA_KEY) {
-      try {
-        const trend = await cached("elfa:trend:24h", 300_000, () => elfaTrending("24h"));
-        elfa.trending = (trend?.data?.data ?? []).slice(0, 5).map((x) => ({
-          token: String(x.token).replace(/^\$/, "").toUpperCase(),
-          changePct: num(x.change_percent),
-        }));
-      } catch { /* partial */ }
-      try {
-        const narr = await cached("elfa:narr", 600_000, elfaNarratives);
-        elfa.narratives = (narr?.data?.trending_narratives ?? []).slice(0, 5).map((x) => x.narrative);
-      } catch { /* partial */ }
-    }
+    // CoinGecko trending searches + trending categories ("narratives")
+    const social = {
+      trending: trendingRows(cgTrending, 5),
+      narratives: (cgTrending?.categories ?? []).slice(0, 5)
+        .map((c) => c?.item?.name ?? c?.name ?? "")
+        .filter(Boolean),
+    };
 
     res.json({
       generatedAt: Date.now(),
@@ -1027,8 +992,7 @@ app.get("/api/digest", async (_req, res) => {
       losers,
       perps,
       trending: (cgTrending?.coins ?? []).slice(0, 5).map((c) => c?.item?.symbol?.toUpperCase()).filter(Boolean),
-      elfa,
-      elfaUnavailable: !ELFA_KEY,
+      social,
     });
   } catch {
     errJson(res, 503, "Digest unavailable.", { unavailable: true });
@@ -1069,5 +1033,5 @@ app.use((req, res) => res.status(404).json({ error: `Unknown API route: ${req.pa
 
 app.listen(PORT, "127.0.0.1", () => {
   console.log(`[gateway] listening on http://127.0.0.1:${PORT} (read-only, local only)`);
-  console.log(`[gateway] pacifica=${PACIFICA} elfa=${ELFA_KEY ? "key set" : "MISSING"} coingecko=${CG_PRO ? "pro" : "demo"}${CG_KEY ? "" : " (no key)"}`);
+  console.log(`[gateway] pacifica=${PACIFICA} coingecko=${CG_PRO ? "pro" : "demo"}${CG_KEY ? "" : " (no key)"}`);
 });

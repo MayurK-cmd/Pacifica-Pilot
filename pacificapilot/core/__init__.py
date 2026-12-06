@@ -33,8 +33,10 @@ from .market_data import (
     get_market_snapshot,
     fetch_pacifica_price,
     fetch_pacifica_klines,
-    fetch_binance_fallback,
+    fetch_coingecko_fallback,
+    fetch_binance_fallback,  # legacy alias
 )
+from .coingecko import get_market_context
 from .wsfeed import PacificaFeed, get_shared_feed, live_price
 from .risk import (
     check_position_limit,
@@ -106,7 +108,9 @@ __all__ = [
     "get_market_snapshot",
     "fetch_pacifica_price",
     "fetch_pacifica_klines",
+    "fetch_coingecko_fallback",
     "fetch_binance_fallback",
+    "get_market_context",
     # WebSocket live feed
     "PacificaFeed",
     "get_shared_feed",

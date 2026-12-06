@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Bot, RotateCcw } from "lucide-react";
-import { ChartLineData01Icon, Database01Icon, Globe02Icon } from "@hugeicons/core-free-icons";
+import { ChartLineData01Icon, Globe02Icon } from "@hugeicons/core-free-icons";
 import PromptBar from "../components/PromptBar.jsx";
 import SpecularButton from "../components/SpecularButton.jsx";
 import { useTheme } from "../lib/theme";
@@ -23,7 +23,7 @@ const EXAMPLES = [
   "Is SOL's rally backed by rising open interest or just spot chasing?",
   "What would invalidate the current bullish structure on ETH?",
   "Which perps show funding getting crowded right now?",
-  "What narratives gained the most mindshare in the last 24 hours?",
+  "Which trending narratives are gaining steam in the last 24 hours?",
 ];
 
 function DigestCard({ digest }: { digest: DailyDigest }) {
@@ -60,22 +60,21 @@ function DigestCard({ digest }: { digest: DailyDigest }) {
           <ul>{digest.perps.map(mover)}</ul>
         </div>
       </div>
-      {(digest.trending.length > 0 || digest.elfa.narratives.length > 0) && (
+      {(digest.trending.length > 0 || digest.social.narratives.length > 0) && (
         <div className="mt-3 border-t border-line pt-2 text-xs">
           {digest.trending.length > 0 && (
             <p className="text-muted">Trending searches: <span className="font-mono">{digest.trending.join(" · ")}</span></p>
           )}
-          {digest.elfa.narratives.length > 0 && (
+          {digest.social.narratives.length > 0 && (
             <ul className="mt-1 list-disc pl-4">
-              {digest.elfa.narratives.map((n) => (
+              {digest.social.narratives.map((n) => (
                 <li key={n}>{n}</li>
               ))}
             </ul>
           )}
-          {digest.elfaUnavailable && <p className="mt-1 text-muted">Social narratives unavailable (Elfa key not configured).</p>}
         </div>
       )}
-      <p className="mt-2 text-[11px] text-muted">Movers from CoinGecko + Pacifica perps data. Educational snapshot, not advice.</p>
+      <p className="mt-2 text-[11px] text-muted">Movers from CoinGecko + Pacifica perps data — Data by CoinGecko API. Educational snapshot, not advice.</p>
     </section>
   );
 }
@@ -122,7 +121,7 @@ export function Agents() {
   async function runAction(key: IntelAction) {
     const needs = ACTIONS.find((a) => a.key === key)?.needsSymbol;
     const sym = symbol.trim().toUpperCase() || "BTC";
-    // Actions map to Elfa analysis types server-side; the label is the message.
+    // Actions map to prompt presets server-side; the label is the message.
     await send(ACTIONS.find((a) => a.key === key)!.label, key, needs ? sym : undefined);
   }
 
@@ -160,7 +159,7 @@ export function Agents() {
       </div>
       <p className="text-xs text-muted">
         Ask about setups, tokens and market structure. An OpenRouter-powered agent answers using
-        live Pacifica, CoinGecko and Elfa data — read-only, educational, not financial advice.
+        live Pacifica and CoinGecko data — read-only, educational, not financial advice.
         This chat cannot trade; trading stays in the terminal and Telegram.
       </p>
 
@@ -230,7 +229,7 @@ export function Agents() {
                 >
                   <div className="space-y-1.5">{renderMarkdown(m.text, `m${i}`)}</div>
                   {m.role === "assistant" && m.creditsConsumed !== null && m.creditsConsumed !== undefined && (
-                    <p className="mt-1.5 text-[10px] text-muted">Elfa credits used: {m.creditsConsumed}</p>
+                    <p className="mt-1.5 text-[10px] text-muted">Credits used: {m.creditsConsumed}</p>
                   )}
                 </div>
               </div>
@@ -255,8 +254,7 @@ export function Agents() {
               models={[{ key: "intel", name: "Intel", tag: "Live data" }]}
               sources={[
                 { key: "pacifica", name: "Pacifica", description: "Perps market data", icon: ChartLineData01Icon },
-                { key: "elfa", name: "Elfa", description: "Social intelligence", icon: Globe02Icon },
-                { key: "coingecko", name: "CoinGecko", description: "Market context", icon: Database01Icon },
+                { key: "coingecko", name: "CoinGecko", description: "Sentiment & market context", icon: Globe02Icon },
               ]}
               busy={busy}
               onSend={(text: string) => send(text)}

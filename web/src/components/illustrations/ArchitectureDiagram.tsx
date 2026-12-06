@@ -7,7 +7,7 @@ export function ArchitectureDiagram() {
     <svg
       viewBox="0 0 640 250"
       role="img"
-      aria-label="Architecture: terminal agents on your machine connect to Pacifica, Elfa, CoinGecko and Solana; the web dashboard only reads"
+      aria-label="Architecture: terminal agents on your machine connect to Pacifica, CoinGecko and Solana; the web dashboard only reads"
       className="h-auto w-full text-ink"
     >
       {/* Your machine */}
@@ -31,8 +31,8 @@ export function ArchitectureDiagram() {
       {/* Services */}
       {[
         { y: 48, title: "Pacifica", desc: "perps orders + data" },
-        { y: 108, title: "Elfa AI", desc: "social intelligence" },
-        { y: 168, title: "CoinGecko", desc: "market context" },
+        { y: 108, title: "CoinGecko", desc: "prices · sentiment · trending" },
+        { y: 168, title: "Solana", desc: "decision hash memos" },
       ].map((s) => (
         <g key={s.title}>
           <rect x="196" y={s.y} width="170" height="44" rx="6" className={box} strokeWidth="1.5" />

@@ -1,6 +1,5 @@
 .aider*
 .claude/
-docs
 opencode.json
 package-lock.json
 package.json
@@ -52,7 +51,6 @@ htmlcov/
 *.swo
 *~
 .hypothesis
-tests
 pytest.ini
 requirements.txt
 CLI_UI.md

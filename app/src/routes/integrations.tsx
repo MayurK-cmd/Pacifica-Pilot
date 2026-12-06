@@ -20,7 +20,7 @@ export const Route = createFileRoute("/integrations")({
   head: () => ({
     meta: [
       { title: "Integrations — PacificaPilot" },
-      { name: "description", content: "All the providers and services PacificaPilot connects to: AI models, Pacifica DEX, Solana, Elfa, Telegram, Supermemory." },
+      { name: "description", content: "All the providers and services PacificaPilot connects to: AI models, Pacifica DEX, Solana, CoinGecko, Telegram, Supermemory." },
       { property: "og:title", content: "PacificaPilot Integrations" },
       { property: "og:description", content: "AI providers, DEX, on-chain, social, memory, and UI integrations." },
     ],
@@ -49,8 +49,8 @@ const groups = [
     title: "Market Data & Signals",
     items: [
       { icon: LineChart, name: "Pacifica API", desc: "Live prices, order book, funding rates for supported perpetual markets." },
-      { icon: HardDrive, name: "Binance Fallback", desc: "Automatic fallback for market data resiliency when Pacifica is unreachable." },
-      { icon: Radar, name: "Elfa AI", desc: "Realtime social sentiment and narrative detection." },
+      { icon: HardDrive, name: "CoinGecko Fallback", desc: "Automatic fallback for market data resiliency when Pacifica is unreachable." },
+      { icon: Radar, name: "CoinGecko Sentiment", desc: "Community sentiment votes and trending searches for trading context." },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { fetchIntelligenceNews } from "../../api/elfa";
+import { fetchIntelligenceNews } from "../../api/coingecko";
 import { fmtAgo } from "../../lib/utils";
 import { Badge, Card } from "../ui/Card";
 import { ErrorState, Loading } from "../ui/State";

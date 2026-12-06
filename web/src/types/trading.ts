@@ -1,5 +1,5 @@
 // Typed data models — docs/WEB.md §31. No `any`. All fields reflect
-// real provider shapes (Pacifica / Elfa / CoinGecko) via the local gateway.
+// real provider shapes (Pacifica / CoinGecko) via the local gateway.
 
 export type SignalDirection = "LONG" | "SHORT" | "NEUTRAL" | "WAIT";
 
@@ -178,21 +178,19 @@ export interface Signal {
 
 export interface SocialIntelligence {
   symbol: string;
-  mentions: number | null;
-  mentionsChangePct: number | null;
-  mindsharePct: number | null;
+  votesUpPct: number | null;
+  votesTotal: number | null;
   sentiment: "bullish" | "bearish" | "neutral" | "unknown";
   trending: boolean;
-  topLinks: { url: string; label: string; likes: number; reposts: number }[];
+  athDistancePct: number | null;
+  coingeckoUrl: string;
   unavailable: boolean;
   message?: string;
 }
 
 export interface TrendingToken {
   token: string;
-  currentCount: number;
-  previousCount: number;
-  changePct: number;
+  changePct: number | null;
 }
 
 export interface Narrative {
@@ -252,8 +250,7 @@ export interface DailyDigest {
   losers: DigestMover[];
   perps: DigestMover[];
   trending: string[];
-  elfa: { trending: { token: string; changePct: number | null }[]; narratives: string[] };
-  elfaUnavailable: boolean;
+  social: { trending: { token: string; changePct: number | null }[]; narratives: string[] };
 }
 
 export interface AgentStatus {

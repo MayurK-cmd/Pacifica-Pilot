@@ -1,135 +1,89 @@
 """
-Elfa AI sentiment integration — fetch social intelligence for trading decisions.
+CoinGecko community sentiment — token sentiment for trading decisions.
 
-Elfa provides token social metrics: mentions, sentiment, mindshare, and trending signals.
-Requires Elfa API key. Get one at https://dev.elfa.ai
+Replaces the old Elfa AI integration. CoinGecko provides:
+- sentiment_votes_up/down_percentage from /coins/{id} (community vote split)
+- trending status from /search/trending (top searched coins last 24h)
 
-Uses /v2/data/top-mentions endpoint to fetch recent mentions and derive sentiment indicators.
+The return shape is unchanged from the Elfa era so callers and prompts keep
+working; only the underlying signal changed from X mentions to CoinGecko
+community votes.
+
+No API key required (keyless works within IP rate limits); set
+COINGECKO_API_KEY for a higher budget. Attribution: Data by CoinGecko API.
 """
 
 from typing import Optional
-import requests
 
-# Elfa API v2 endpoint (requires API key)
-ELFA_BASE_URL = "https://api.elfa.ai/v2"
-
-_session = requests.Session()
-_session.headers.update({
-    "Accept": "application/json",
-    "User-Agent": "PacificaPilot/0.1.0"
-})
+from .core.coingecko import COIN_IDS, cg_coin, cg_trending_ids
 
 
 def get_token_sentiment(symbol: str, api_key: Optional[str] = None) -> dict:
     """
-    Fetch social sentiment metrics for a token from Elfa AI.
+    Fetch community sentiment for a token from CoinGecko.
 
     Args:
         symbol: Trading symbol (BTC, ETH, SOL, etc.)
-        api_key: Elfa API key (optional, will try to load from env)
+        api_key: Ignored (kept for signature compatibility). CoinGecko reads
+            COINGECKO_API_KEY from env / ~/.pacificapilot/secrets.env itself.
 
     Returns:
         {
-            "sentiment_score": float (0.0-1.0),
-            "mention_count": int,
-            "trending_score": float,
+            "sentiment_score": float (0.0-1.0),   # % bullish community votes
+            "mention_count": int,                 # total community votes
+            "trending_score": float,              # 100 if trending on CoinGecko, else 0
             "summary": str,
         }
     """
-    # Load API key from param or environment
-    if not api_key:
-        from .storage import load_secrets
-        secrets = load_secrets()
-        api_key = secrets.get("ELFA_API_KEY")
-
-    if not api_key:
-        print("[Sentiment] No ELFA_API_KEY found - returning neutral sentiment")
+    if symbol not in COIN_IDS:
         return {
             "sentiment_score": 0.5,
             "mention_count": 0,
             "trending_score": 0,
-            "summary": "Elfa API key not configured",
+            "summary": f"No CoinGecko mapping for {symbol}",
         }
 
     try:
-        # Fetch top mentions from Elfa v2 API
-        # Use ticker with $ prefix for exact cashtag matching
-        headers = {
-            **_session.headers,
-            "x-elfa-api-key": api_key,
-        }
+        coin = cg_coin(symbol)
+        if not coin:
+            raise RuntimeError("coin detail unavailable")
 
-        params = {
-            "ticker": f"${symbol}",
-            "timeWindow": "1h",
-            "pageSize": 50,
-        }
+        up = coin.get("sentiment_votes_up_percentage")
+        down = coin.get("sentiment_votes_down_percentage")
+        sentiment_score = 0.5
+        total_votes = 0
+        if up is not None:
+            sentiment_score = float(up) / 100.0
+            if down is not None:
+                # Vote split sums to ~100; used only to signal that the
+                # community has voted at all (0 => no data).
+                total_votes = int(float(up) + float(down))
 
-        r = requests.get(
-            f"{ELFA_BASE_URL}/data/top-mentions",
-            headers=headers,
-            params=params,
-            timeout=10,
-        )
-        r.raise_for_status()
-        response = r.json()
+        try:
+            trending = cg_trending_ids() or []
+        except Exception:
+            trending = []
+        trending_score = 100.0 if coin.get("id") in trending else 0.0
 
-        if not response.get("success"):
-            raise Exception(f"API returned success=false")
-
-        mentions = response.get("data", [])
-        metadata = response.get("metadata", {})
-        mention_count = metadata.get("total", len(mentions))
-
-        # Derive sentiment score from engagement metrics
-        if not mentions:
-            sentiment_score = 0.5
-            trending_score = 0
-            summary = f"No recent mentions for {symbol}"
-        else:
-            # Calculate average engagement per mention
-            total_engagement = 0
-            smart_reposts = 0
-
-            for mention in mentions:
-                # Weight different engagement types
-                engagement = (
-                    mention.get("viewCount", 0) * 0.1 +  # Views worth less
-                    mention.get("likeCount", 0) * 1.0 +
-                    mention.get("repostCount", 0) * 2.0 +  # Reposts worth more
-                    mention.get("quoteCount", 0) * 1.5
-                )
-                total_engagement += engagement
-
-                # Track smart account engagement
-                repost_breakdown = mention.get("repostBreakdown", {})
-                smart_reposts += repost_breakdown.get("smart", 0)
-
-            avg_engagement = total_engagement / len(mentions) if mentions else 0
-
-            # Normalize to 0-1 scale (using log scale for engagement)
-            # High engagement = bullish sentiment
-            import math
-            sentiment_score = min(1.0, 0.5 + (math.log10(avg_engagement + 1) / 10))
-
-            # Trending score based on mention count and smart account engagement
-            trending_score = (mention_count * 0.7) + (smart_reposts * 3.0)
-
-            summary = f"{mention_count} mentions in 1h, avg engagement {int(avg_engagement)}"
+        parts = [
+            f"CoinGecko community sentiment: {sentiment_score:.0%} bullish"
+        ]
+        if trending_score:
+            parts.append(f"{symbol} is trending on CoinGecko (top searched, 24h)")
 
         return {
             "sentiment_score": round(sentiment_score, 2),
-            "mention_count": mention_count,
-            "trending_score": round(trending_score, 1),
-            "summary": summary,
+            "mention_count": total_votes,
+            "trending_score": trending_score,
+            "summary": ". ".join(parts),
         }
 
     except Exception as e:
-        # Return neutral sentiment on error
-        print(f"[Sentiment] Elfa API failed for {symbol}: {e}")
+        # Fail soft — sentiment must never break the trading loop
+        print(f"[Sentiment] CoinGecko sentiment failed for {symbol}: {e}")
         return {
             "sentiment_score": 0.5,
             "mention_count": 0,
             "trending_score": 0,
-            "summary": f"Sentiment unavailable (Elfa API: {type(e).__name__})",
+            "summary": f"Sentiment unavailable (CoinGecko: {type(e).__name__})",
         }

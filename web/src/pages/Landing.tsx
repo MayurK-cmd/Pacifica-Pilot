@@ -254,7 +254,7 @@ export function Landing() {
               ["Can I place trades from this website?", "No — it is read-only by design. Trading happens in the terminal agent or Telegram, where every live order needs your explicit confirmation."],
               ["Do I need the terminal agent running?", "No for market data, portfolio and intelligence — those come from the local gateway. The terminal agent is only needed to actually trade."],
               ["Where do I connect my wallet?", "On the Portfolio page. Connection is address-only: the browser never signs transactions and never sees private keys."],
-              ["What does it cost?", "The dashboard is free. Data comes from public endpoints plus API keys you configure yourself (CoinGecko, Elfa, OpenRouter), each with its own free tier and limits."],
+              ["What does it cost?", "The dashboard is free. Data comes from public endpoints plus API keys you configure yourself (CoinGecko, OpenRouter), each with its own free tier and limits."],
               ["What is the Pacifica Score?", "A 0–100 reading computed locally on this machine from live momentum, technicals, funding, social breadth and risk — never fetched from outside."],
               ["Is this financial advice?", "No. Everything here — scores, signals, chat answers, digests — is educational market intelligence. Leveraged trading can liquidate your full position."],
             ].map(([q, a]) => (
@@ -273,6 +273,12 @@ export function Landing() {
       <footer className="relative border-t border-zinc-800 bg-black/70 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-5 text-xs text-zinc-500">
           <span>PacificaPilot — MIT licensed, open source.</span>
+          <span className="text-zinc-600">
+            Market data:{" "}
+            <a href="https://www.coingecko.com" target="_blank" rel="noreferrer" className="text-orange-400/80 hover:text-white">
+              Data by CoinGecko API
+            </a>
+          </span>
           <span className="ml-auto flex flex-wrap gap-4">
             <Link to="/dashboard" className="hover:text-white">Dashboard</Link>
             <Link to="/docs" className="hover:text-white">Docs</Link>

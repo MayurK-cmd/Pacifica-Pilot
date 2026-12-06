@@ -2,8 +2,8 @@
 Loop Agent — autonomous trading agent that runs on an interval.
 
 Pipeline:
-1. Fetch market data (Pacifica + Binance fallback)
-2. Fetch Elfa sentiment
+1. Fetch market data (Pacifica + CoinGecko fallback)
+2. Fetch CoinGecko community sentiment
 3. Build prompt and call AI provider
 4. Parse decision (direction, confidence, size%, reasoning)
 5. If confidence ≥ threshold and no open position, place order
@@ -253,9 +253,9 @@ class LoopAgent:
         """Process one symbol — fetch data, get AI decision, execute if needed."""
         print(f"\n[{symbol}] Processing...")
 
-        # Detect Binance fallback activation so we can record it in memory
+        # Detect CoinGecko fallback activation so we can record it in memory
         from ..core.market_data import fetch_pacifica_price
-        if self.config.get("use_binance_fallback"):
+        if self.config.get("use_coingecko_fallback"):
             try:
                 pacifica_data = fetch_pacifica_price(symbol)
             except Exception:
@@ -263,7 +263,7 @@ class LoopAgent:
             if pacifica_data is None and self.memory and self.memory.enabled:
                 try:
                     self.memory.add(
-                        f"Binance fallback activated for {symbol} "
+                        f"CoinGecko fallback activated for {symbol} "
                         f"at {datetime.now().isoformat(timespec='seconds')}. "
                         f"Pacifica API returned no data",
                         container_tag="errors",
@@ -273,8 +273,22 @@ class LoopAgent:
 
         # 1. Fetch market data
         market_data = get_market_snapshot(
-            symbol, use_binance_fallback=self.config["use_binance_fallback"]
+            symbol, use_coingecko_fallback=self.config.get("use_coingecko_fallback", True)
         )
+        # 1b. Cross-market context from CoinGecko (fail-soft, context only —
+        # Pacifica stays the source of truth for execution)
+        try:
+            from ..core.coingecko import get_market_context
+            ctx = get_market_context(symbol)
+            if ctx:
+                market_data["market_context"] = ctx
+        except Exception:
+            ctx = None
+        if ctx:
+            print(f"  Context: 7d {ctx.get('change_7d_pct') or '-'}% | "
+                  f"rank #{ctx.get('market_cap_rank') or '?'} | "
+                  f"regime {ctx.get('global_regime', 'n/a')}"
+                  f"{' | TRENDING' if ctx.get('trending') else ''}")
         print(f"  Price: ${market_data['mark_price']:,.2f}")
         print(f"  RSI 5m: {market_data.get('rsi_5m', 'N/A')} ({market_data.get('rsi_5m_signal', 'N/A')})")
         print(f"  RSI 1h: {market_data.get('rsi_1h', 'N/A')} ({market_data.get('rsi_1h_signal', 'N/A')})")
@@ -348,10 +362,9 @@ class LoopAgent:
                     )
 
         # 3. Fetch sentiment
-        print(f"  Fetching Elfa sentiment...")
-        elfa_key = self.secrets.get("ELFA_API_KEY")
-        sentiment_data = get_token_sentiment(symbol, api_key=elfa_key)
-        print(f"  Sentiment: {sentiment_data['sentiment_score']:.2f} | Mentions: {sentiment_data['mention_count']}")
+        print(f"  Fetching CoinGecko community sentiment...")
+        sentiment_data = get_token_sentiment(symbol)
+        print(f"  Sentiment: {sentiment_data['sentiment_score']:.2f} | Votes: {sentiment_data['mention_count']} | Trending: {sentiment_data['trending_score']:.0f}")
 
         # 4. Get account info
         wallet_address = str(self.keypair.pubkey())

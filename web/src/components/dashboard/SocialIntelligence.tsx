@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { fetchNarratives, fetchSocial, fetchTrendingTokens } from "../../api/elfa";
+import { fetchNarratives, fetchSocial, fetchTrendingTokens } from "../../api/coingecko";
 import { fmtPct } from "../../lib/utils";
 import { Badge, Card } from "../ui/Card";
 import { ErrorState, Loading } from "../ui/State";
@@ -15,14 +15,14 @@ export function SocialIntelligence({ symbol }: { symbol: string }) {
   const narratives = useQuery({ queryKey: ["narratives"], queryFn: fetchNarratives, refetchInterval: 600_000 });
 
   return (
-    <Card title="Social intelligence">
+    <Card title="Community sentiment (CoinGecko)">
       {social.isPending ? (
         <Loading text="Loading social intelligence..." />
       ) : social.isError ? (
         <ErrorState error={social.error} onRetry={() => social.refetch()} />
       ) : social.data.unavailable ? (
         <p className="py-2 text-xs text-muted">
-          Social intelligence unavailable — {social.data.message ?? "Elfa API key not configured."}
+          Community sentiment unavailable — {social.data.message ?? "CoinGecko request failed (rate limited?)."}
         </p>
       ) : (
         <div className="text-xs">
@@ -36,20 +36,24 @@ export function SocialIntelligence({ symbol }: { symbol: string }) {
             {social.data.trending && <Badge tone="info">TRENDING</Badge>}
           </div>
           <dl className="mt-1 grid grid-cols-3 gap-1">
-            <div>Mentions <span className="num font-semibold">{social.data.mentions ?? "—"}</span></div>
-            <div>Change <span className="num">{fmtPct(social.data.mentionsChangePct)}</span></div>
-            <div>Mindshare <span className="num">{social.data.mindsharePct === null ? "—" : `${social.data.mindsharePct.toFixed(1)}%`}</span></div>
+            <div>
+              Bullish votes{" "}
+              <span className="num font-semibold">
+                {social.data.votesUpPct === null ? "—" : `${social.data.votesUpPct.toFixed(0)}%`}
+              </span>
+            </div>
+            <div>Votes <span className="num">{social.data.votesTotal ?? "—"}</span></div>
+            <div>From ATH <span className="num">{fmtPct(social.data.athDistancePct)}</span></div>
           </dl>
-          {social.data.topLinks.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {social.data.topLinks.slice(0, 3).map((l) => (
-                <li key={l.url}>
-                  <a href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-teal hover:underline">
-                    {l.label} <ExternalLink size={11} aria-hidden />
-                  </a>
-                </li>
-              ))}
-            </ul>
+          {social.data.coingeckoUrl && (
+            <a
+              href={social.data.coingeckoUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-flex items-center gap-1 text-teal hover:underline"
+            >
+              View on CoinGecko <ExternalLink size={11} aria-hidden />
+            </a>
           )}
         </div>
       )}
@@ -66,7 +70,7 @@ export function SocialIntelligence({ symbol }: { symbol: string }) {
             ))}
           </ul>
         )}
-        <p className="eyebrow mb-1 mt-2">Trending narratives</p>
+        <p className="eyebrow mb-1 mt-2">Trending narratives (CoinGecko categories)</p>
         {narratives.isError || !narratives.data?.length ? (
           <p className="text-muted">Narratives unavailable.</p>
         ) : (
@@ -77,6 +81,7 @@ export function SocialIntelligence({ symbol }: { symbol: string }) {
           </ul>
         )}
       </div>
+      <p className="mt-2 text-[10px] text-muted">Data by CoinGecko API</p>
     </Card>
   );
 }

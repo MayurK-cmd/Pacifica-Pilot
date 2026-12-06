@@ -1,7 +1,12 @@
 """
 Market data fetching and technical indicators.
 
-Fetches price data from Pacifica and Binance, calculates RSI, MACD, Bollinger Bands, and Volume.
+Fetches price data from Pacifica (primary) with a CoinGecko fallback,
+calculates RSI, MACD, Bollinger Bands, and Volume.
+
+Pacifica remains the source of truth for execution prices (mark/funding/OI).
+CoinGecko only fills in candles and spot price when Pacifica is unreachable,
+and for cross-market context — never the other way around.
 """
 
 from typing import Optional
@@ -9,8 +14,7 @@ import time
 import requests
 
 from .urls import get_base_url
-
-BINANCE_BASE = "https://api.binance.com/api/v3"
+from .coingecko import cg_simple_price, candles_from_chart, get_market_context
 
 # Pacifica-native kline intervals (docs: 1m,3m,5m,15m,30m,1h,2h,4h,8h,12h,1d)
 PACIFICA_INTERVAL_MS = {
@@ -71,29 +75,16 @@ def fetch_pacifica_klines(symbol: str, interval: str = "1h", limit: int = 100) -
 
 def _fetch_candles(symbol: str, interval: str, limit: int) -> list:
     """
-    Pacifica klines first, Binance fallback. Always returns a (possibly empty)
-    list of {t,o,h,l,c,v} dicts so indicator math stays source-agnostic.
+    Pacifica klines first, CoinGecko market_chart fallback. Always returns a
+    (possibly empty) list of {t,o,h,l,c,v} dicts so indicator math stays
+    source-agnostic. CoinGecko charts are close-only (o=h=l=c), which is fine
+    for the close-based indicators below.
     """
     candles = fetch_pacifica_klines(symbol, interval, limit)
     if candles:
         return candles
     try:
-        r = _session.get(
-            f"{BINANCE_BASE}/klines",
-            params={"symbol": f"{symbol}USDT", "interval": interval, "limit": limit},
-            timeout=10,
-        )
-        r.raise_for_status()
-        out = []
-        for k in r.json():
-            try:
-                out.append({
-                    "t": int(k[0]), "o": float(k[1]), "h": float(k[2]),
-                    "l": float(k[3]), "c": float(k[4]), "v": float(k[5]),
-                })
-            except (TypeError, ValueError, IndexError):
-                continue
-        return out
+        return candles_from_chart(symbol, interval, limit)
     except Exception:
         return []
 
@@ -267,43 +258,42 @@ def _fetch_volume_24h(symbol: str) -> Optional[dict]:
             volumes = (recent, prior)
 
         if volumes is None:
-            # Binance fallback: 24h ticker vs 7-day average
-            binance_symbol = f"{symbol}USDT"
-            r = _session.get(
-                f"{BINANCE_BASE}/ticker/24hr",
-                params={"symbol": binance_symbol},
-                timeout=5,
-            )
-            r.raise_for_status()
-            data = r.json()
+            # CoinGecko fallback: 24h ticker vs 7-day daily average
+            simple = cg_simple_price(symbol)
+            if not simple:
+                return None
+            volume_24h = float(simple.get("volume_24h") or 0)
 
-            volume_24h = float(data.get("volume", 0))
+            chart = None
+            try:
+                from .coingecko import cg_market_chart
+                chart = cg_market_chart(symbol, days=7)
+            except Exception:
+                chart = None
 
-            r2 = _session.get(
-                f"{BINANCE_BASE}/klines",
-                params={
-                    "symbol": binance_symbol,
-                    "interval": "1d",
-                    "limit": 7,
-                },
-                timeout=10,
-            )
-            r2.raise_for_status()
-            klines = r2.json()
+            daily = []
+            if chart and chart.get("volumes"):
+                # Bucket hourly/daily volume points into ~1 day sums for the baseline
+                buckets = {}
+                for ts, vol in chart["volumes"]:
+                    try:
+                        day = int(ts) // 86400000
+                        buckets[day] = buckets.get(day, 0) + float(vol)
+                    except (TypeError, ValueError):
+                        continue
+                daily = list(buckets.values())
 
-            if len(klines) >= 7:
-                avg_volume = sum(float(k[5]) for k in klines) / len(klines)
-            else:
-                return {"volume": round(volume_24h, 2), "signal": "normal"}
+            if len(daily) >= 3:
+                avg_volume = sum(daily) / len(daily)
+                if volume_24h > avg_volume * 1.5:
+                    signal = "high"  # 50% above average
+                elif volume_24h < avg_volume * 0.5:
+                    signal = "low"  # 50% below average
+                else:
+                    signal = "normal"
+                return {"volume": round(volume_24h, 2), "signal": signal}
 
-            if volume_24h > avg_volume * 1.5:
-                signal = "high"  # 50% above average
-            elif volume_24h < avg_volume * 0.5:
-                signal = "low"  # 50% below average
-            else:
-                signal = "normal"
-
-            return {"volume": round(volume_24h, 2), "signal": signal}
+            return {"volume": round(volume_24h, 2), "signal": "normal"}
 
         recent, prior = volumes
         ratio = recent / prior if prior > 0 else 1.0
@@ -387,30 +377,24 @@ def fetch_pacifica_price(symbol: str) -> Optional[dict]:
         return None
 
 
-def fetch_binance_fallback(symbol: str) -> Optional[dict]:
+def fetch_coingecko_fallback(symbol: str) -> Optional[dict]:
     """
-    Fetch price data from Binance as fallback.
+    Fetch spot price data from CoinGecko as fallback (Pacifica unreachable).
 
     Args:
         symbol: Market symbol (e.g., "BTC")
 
     Returns:
-        {"price": float} or None
+        {"price": float, "change_24h_pct": float, "volume_24h": float} or None
     """
-    binance_symbol = f"{symbol}USDT"
-
-    try:
-        r = _session.get(
-            f"{BINANCE_BASE}/ticker/price",
-            params={"symbol": binance_symbol},
-            timeout=5,
-        )
-        r.raise_for_status()
-        data = r.json()
-
-        return {"price": float(data.get("price", 0))}
-    except Exception:
+    simple = cg_simple_price(symbol)
+    if not simple:
         return None
+    return {"price": simple["price"]}
+
+
+# Backwards-compatible alias for old imports
+fetch_binance_fallback = fetch_coingecko_fallback
 
 
 def _calculate_rsi(symbol: str, interval: str, period: int = 14) -> Optional[dict]:
@@ -467,27 +451,32 @@ def _calculate_rsi(symbol: str, interval: str, period: int = 14) -> Optional[dic
         return None
 
 
-def get_market_snapshot(symbol: str, use_binance_fallback: bool = True) -> dict:
+def get_market_snapshot(symbol: str, use_coingecko_fallback: bool = True,
+                        use_binance_fallback: Optional[bool] = None) -> dict:
     """
     Get comprehensive market snapshot with price and technical indicators.
 
     Args:
         symbol: Market symbol (e.g., "BTC")
-        use_binance_fallback: Use Binance for indicators if Pacifica fails
+        use_coingecko_fallback: Use CoinGecko for price/indicators if Pacifica fails
+        use_binance_fallback: Deprecated alias for use_coingecko_fallback
 
     Returns:
         Market snapshot dict with price, funding, RSI, MACD, Bollinger, Volume
     """
-    # Fetch price from Pacifica
+    if use_binance_fallback is not None:
+        use_coingecko_fallback = use_binance_fallback
+
+    # Fetch price from Pacifica (source of truth for execution)
     pacifica_data = fetch_pacifica_price(symbol)
 
     if pacifica_data:
         mark_price = pacifica_data["mark_price"]
         funding_rate = pacifica_data["funding_rate"]
-    elif use_binance_fallback:
-        # Fallback to Binance
-        binance_data = fetch_binance_fallback(symbol)
-        mark_price = binance_data["price"] if binance_data else 0
+    elif use_coingecko_fallback:
+        # Fallback to CoinGecko spot price
+        cg_data = fetch_coingecko_fallback(symbol)
+        mark_price = cg_data["price"] if cg_data else 0
         funding_rate = 0
     else:
         mark_price = 0
@@ -499,8 +488,8 @@ def get_market_snapshot(symbol: str, use_binance_fallback: bool = True) -> dict:
         "funding_rate": funding_rate,
     }
 
-    # Calculate technical indicators from Binance
-    if use_binance_fallback and mark_price > 0:
+    # Calculate technical indicators (Pacifica klines, CoinGecko fallback)
+    if use_coingecko_fallback and mark_price > 0:
         # RSI 5m
         rsi_5m = _calculate_rsi(symbol, "5m", period=14)
         if rsi_5m:

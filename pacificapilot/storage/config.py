@@ -11,7 +11,7 @@ Config structure:
 - risk_profile: "conservative" | "balanced" | "aggressive"
 - mode: "testnet" | "mainnet"
 - dry_run: If True, no real orders are placed
-- use_binance_fallback: Use Binance for kline/RSI data
+- use_coingecko_fallback: Use CoinGecko for kline/RSI/price fallback data
 - remote_mode_enabled: Enable Telegram bot
 - telegram_chat_ids: List of allowed Telegram chat IDs
 - loop_agent_provider: AI provider for Loop Agent
@@ -34,7 +34,7 @@ DEFAULT_CONFIG = {
     "risk_profile": "balanced",
     "mode": "testnet",
     "dry_run": True,
-    "use_binance_fallback": True,
+    "use_coingecko_fallback": True,
     "use_native_tpsl": False,
     "use_ws_feed": False,
     "remote_mode_enabled": False,
@@ -86,6 +86,10 @@ def load_config() -> dict:
         # Merge with defaults to handle new fields
         merged = DEFAULT_CONFIG.copy()
         merged.update(config)
+        # Migrate legacy key: older configs stored use_binance_fallback
+        if "use_binance_fallback" in config and "use_coingecko_fallback" not in config:
+            merged["use_coingecko_fallback"] = bool(config["use_binance_fallback"])
+        merged.pop("use_binance_fallback", None)
         return merged
     except Exception:
         return DEFAULT_CONFIG.copy()
@@ -246,7 +250,7 @@ def save_secrets(secrets: dict) -> bool:
                 f.write(f"TELEGRAM_BOT_TOKEN={secrets['TELEGRAM_BOT_TOKEN']}\n")
                 written_keys.add("TELEGRAM_BOT_TOKEN")
 
-            # Write any remaining keys (like ELFA_API_KEY, custom keys, etc.)
+            # Write any remaining keys (like COINGECKO_API_KEY, custom keys, etc.)
             remaining = {k: v for k, v in secrets.items() if k not in written_keys}
             if remaining:
                 f.write("\n# Other keys\n")
