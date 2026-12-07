@@ -15,8 +15,7 @@ pacifica init
 pacifica start
 ```
 
-![CLI Screenshot](<img width="959" height="478" alt="image" src="https://github.com/user-attachments/assets/d3ad7ebf-56c9-4550-9a6b-3bc23b8de1c6" />
-)
+![CLI Screenshot](images/TUI.png)
 
 ## Quick Start
 
