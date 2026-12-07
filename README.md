@@ -193,4 +193,24 @@ sentiment, decision-prompt context, config migration and the agent loop.
 - [Contributing](CONTRIBUTING.md)
 - [Solana Perps & Prediction Markets hackathon](https://hackathons.solana.com/hackathons/perps-and-prediction-markets)
 
+## What's new — built Dec 1–8, 2026
+
+PacificaPilot already existed; these are the hackathon additions:
+
+- **`pacificapilot/core/coingecko.py` — CoinGecko as a core data provider.**
+  One client (TTL cache, fail-soft, 429 fail-fast) replaced *two* previous
+  integrations: Binance (spot price, indicator klines, backtest history) and
+  Elfa AI (social sentiment).
+- **Community sentiment in the loop** (`pacificapilot/sentiment.py`) —
+  CoinGecko community vote split + trending-search status now feed the
+  trading agent's prompt (replaces Elfa X mentions).
+- **Market context injected into every decision** — 7d/30d price change,
+  market-cap rank, distance from ATH, 24h volume, global regime (total
+  market-cap 24h change, BTC/ETH dominance) and a trending flag are appended
+  to the AI decision prompt each cycle, so CoinGecko shapes *every* trade
+  decision, not just the fallback path.
+- **Web gateway parity** — `/api/social/:symbol`, `/api/social/trending`,
+  `/api/social/narratives` (CoinGecko trending categories) and the daily
+  digest run entirely on CoinGecko.
+
 **Disclaimer:** PacificaPilot is experimental software for educational purposes. Trading perpetual futures carries significant risk. AI decisions are not financial advice. Start with testnet and dry run enabled.
